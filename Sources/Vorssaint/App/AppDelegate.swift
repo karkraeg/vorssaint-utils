@@ -78,11 +78,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var whatsNewIsReview = false
     private var updateWindowsKeepingAppRegular = Set<ObjectIdentifier>()
     private var settingsFloatsForWhatsNew = false
+    private var hasFinishedLaunching = false
+    private var pendingIncomingURLs: [URL] = []
 
     // MARK: - Lifecycle
 
     func application(_ application: NSApplication, open urls: [URL]) {
         FinderNewFileService.handleOpenURLs(urls)
+        let routeURLs = urls.filter { AppURLRoute.parse($0) != nil }
+        guard !routeURLs.isEmpty else { return }
+        guard hasFinishedLaunching else {
+            pendingIncomingURLs.append(contentsOf: routeURLs)
+            return
+        }
+        for url in routeURLs {
+            handleIncomingURL(url)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -259,6 +270,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let skipStartupWindows = startupOfPreviousRunDidNotFinish
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            defer {
+                self.hasFinishedLaunching = true
+                self.drainPendingIncomingURLs()
+            }
             #if VORSSAINT_DEVELOPMENT
             if CommandLine.arguments.contains("--preview-notch-tour") {
                 self.showUpdateHighlights(isReview: true)
@@ -522,6 +537,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let visible = statusController?.statusItem.isVisible ?? false
         let manager = Self.runningMenuBarManagerName() ?? "none"
         Self.menuBarLog.log("reshow \(stage, privacy: .public) window=\(window != nil) frame=\(placement, privacy: .public) visible=\(visible) screens=\(screens, privacy: .public) organizer=\(manager, privacy: .public)")
+    }
+
+    private func drainPendingIncomingURLs() {
+        guard !pendingIncomingURLs.isEmpty else { return }
+        let urls = pendingIncomingURLs
+        pendingIncomingURLs.removeAll()
+        for url in urls {
+            handleIncomingURL(url)
+        }
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        guard let route = AppURLRoute.parse(url) else { return }
+        switch route {
+        case .notchOpen:
+            NotchService.shared.open()
+        case .notchToggle:
+            NotchService.shared.toggle()
+        case .notchCollapse:
+            NotchService.shared.collapse()
+        case .notchSections:
+            NotchService.shared.open(sections: true)
+        case .notchAppPanel:
+            NotchService.shared.openAppPanel()
+        case .scratchpad:
+            NotchService.shared.openScratchpad()
+        case let .notchModule(rawValue, pinned):
+            guard let module = NotchModule(rawValue: rawValue) else { return }
+            if module == .camera, !NotchSupport.isEnabled() {
+                CameraPreviewService.shared.show()
+            } else {
+                NotchService.shared.open(module, pinned: pinned)
+            }
+        case let .timer(minutes, modeRaw, start, pinned):
+            if start {
+                let mode = modeRaw.flatMap(NotchTimerMode.init(rawValue:)) ?? .timer
+                let fallbackMinutes = max(1, UserDefaults.standard.integer(forKey: DefaultsKey.notchTimerMinutes))
+                NotchTimerService.shared.start(mode: mode, minutes: minutes ?? fallbackMinutes)
+            }
+            NotchService.shared.open(.timer, pinned: pinned)
+        case let .settings(moduleRawValue):
+            if let moduleRawValue, let module = NotchModule(rawValue: moduleRawValue) {
+                NotchService.shared.openSettings(showing: module)
+            } else {
+                openSettingsWindow()
+            }
+        }
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
