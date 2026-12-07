@@ -13,6 +13,9 @@ enum AppURLRoute: Equatable {
     case notchModule(rawValue: String, pinned: Bool)
     case scratchpad
     case timer(minutes: Int?, mode: String?, start: Bool, pinned: Bool)
+    case metric(rawValue: String)
+    case commandBar
+    case action(id: String, value: Int?)
     case settings(moduleRawValue: String?)
 
     static let supportedSchemes: Set<String> = ["vorssaint", "vorssaint-dev"]
@@ -74,6 +77,20 @@ enum AppURLRoute: Equatable {
             return .notchSections
         case "panel", "apppanel":
             return .notchAppPanel
+        case "commandbar", "cmdbar":
+            return .commandBar
+        case "speedtest":
+            return .metric(rawValue: "network")
+        case "metric", "metrics":
+            guard let kind = segments.dropFirst().first ?? query["kind"],
+                  let canonical = canonicalMetric(normalizeToken(kind)) else { return nil }
+            return .metric(rawValue: canonical)
+        case "action", "actions", "run":
+            let actionParts = Array(segments.dropFirst())
+            guard !actionParts.isEmpty else { return nil }
+            let actionID = actionParts.joined(separator: ".")
+            let value = (query["value"] ?? query["v"]).flatMap(Int.init)
+            return .action(id: actionID, value: value)
         case "settings", "preferences", "prefs":
             let moduleArg = segments.dropFirst().first ?? query["module"]
             let mapped = moduleArg.flatMap { canonicalModule(normalizeToken($0)) }
@@ -97,7 +114,26 @@ enum AppURLRoute: Equatable {
             if let module = canonicalModule(normalized) {
                 return .notchModule(rawValue: module, pinned: pinned)
             }
-            return nil
+            if let metric = canonicalMetric(normalized) {
+                return .metric(rawValue: metric)
+            }
+            let value = (query["value"] ?? query["v"]).flatMap(Int.init)
+            return .action(id: segments.joined(separator: "."), value: value)
+        }
+    }
+
+    static func canonicalMetric(_ token: String) -> String? {
+        switch token {
+        case "cpu": return "cpu"
+        case "gpu": return "gpu"
+        case "memory", "ram": return "memory"
+        case "network", "speedtest", "net": return "network"
+        case "disk", "storage": return "disk"
+        case "battery": return "battery"
+        case "power": return "power"
+        case "fan", "fans": return "fan"
+        case "connecteddevices", "devices", "bluetooth": return "connectedDevices"
+        default: return nil
         }
     }
 

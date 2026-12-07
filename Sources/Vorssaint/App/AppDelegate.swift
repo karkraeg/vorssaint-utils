@@ -577,6 +577,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 NotchTimerService.shared.start(mode: mode, minutes: minutes ?? fallbackMinutes)
             }
             NotchService.shared.open(.timer, pinned: pinned)
+        case let .metric(rawValue):
+            guard let metric = MetricDetailKind(rawValue: rawValue) else { return }
+            NotchService.shared.showMetric(metric)
+        case .commandBar:
+            CommandBarService.shared.toggle()
+        case let .action(id, value):
+            CommandBarCatalog.runAction(id: id, value: value)
         case let .settings(moduleRawValue):
             if let moduleRawValue, let module = NotchModule(rawValue: moduleRawValue) {
                 NotchService.shared.openSettings(showing: module)

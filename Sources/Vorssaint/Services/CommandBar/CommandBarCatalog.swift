@@ -323,6 +323,31 @@ enum CommandBarCatalog {
         }
     }
 
+    /// Runs a built-in Command Bar action by its id (with or without the
+    /// `action.` prefix), used by deep-link URLs.
+    @discardableResult
+    static func runAction(id: String, value: Int? = nil) -> Bool {
+        let language = L10n.shared.language
+        let s = L10n.shared.s
+        let bar = FeatureStrings.commandBar(language)
+        let entries = actionEntries(s, language: language, bar: bar, automationDenied: false)
+        let target = id.hasPrefix("action.") ? id.lowercased() : "action.\(id)".lowercased()
+        let normalizedTarget = target
+            .replacingOccurrences(of: "-", with: "")
+            .replacingOccurrences(of: "_", with: "")
+        guard let entry = entries.first(where: { candidate in
+            let cid = candidate.id.lowercased()
+            if cid == target { return true }
+            return cid
+                .replacingOccurrences(of: "-", with: "")
+                .replacingOccurrences(of: "_", with: "") == normalizedTarget
+        }) else {
+            return false
+        }
+        entry.run(value)
+        return true
+    }
+
     // MARK: - App actions
 
     private static func actionEntries(_ s: Strings,
